@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: hyperliquid-twap-db
+    environment:
+      POSTGRES_USER: twap_user
+      POSTGRES_PASSWORD: twap_password
+      POSTGRES_DB: hyperliquid_twaps
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twap_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # API Service
+  api:
+    build: .
+    container_name: hyperliquid-twap-api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://twap_user:twap_password@postgres:5432/hyperliquid_twaps
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Scheduler Service (runs daily sync)
+  scheduler:
+    build: .
+    container_name: hyperliquid-twap-scheduler
+    command: python scheduler.py
+    environment:
+      DATABASE_URL: postgresql://twap_user:twap_password@postgres:5432/hyperliquid_twaps
+      CRON_ENABLED: "true"
+      CRON_SCHEDULE: "0 2 * * *"
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
